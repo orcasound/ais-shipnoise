@@ -212,8 +212,21 @@ def _quiet(_msg):
 def _duckdb():
     conn = duckdb.connect()
     # DuckDB 1.5 crashes ("Failed to cast expression to type") on QUALIFY with a report_time range in this optimizer
-    conn.execute("SET disabled_optimizers = 'top_n_window_elimination'")
+    try:
+        conn.execute("SET disabled_optimizers = 'top_n_window_elimination'")
+    except duckdb.Error:  # optimizer renamed or removed in a later version
+        pass
     return conn
+
+
+def _arrow_table(result):
+    """A query result as a pyarrow Table; the method name differs between DuckDB versions."""
+    for name in ("to_arrow_table", "fetch_arrow_table", "arrow"):
+        method = getattr(result, name, None)
+        if method:
+            table = method()
+            return table if isinstance(table, pa.Table) else table.read_all()
+    raise RuntimeError(f"DuckDB {duckdb.__version__} has no known way to return an Arrow table")
 
 
 def store_reports(boats, fetched_at, archive=ARCHIVE):
@@ -312,9 +325,7 @@ def compact(archive=ARCHIVE, max_days=None, now=None, log=print):
         compacted, raw = plan[day]
         t0 = time.time()
         reports = _read(([compacted] if compacted else []) + raw, _quiet)  # noqa: F841
-        merged = _duckdb().execute(f"SELECT * FROM reports {DEDUP} ORDER BY report_time, mmsi").arrow()
-        if not isinstance(merged, pa.Table):  # newer duckdb returns a RecordBatchReader
-            merged = merged.read_all()
+        merged = _arrow_table(_duckdb().execute(f"SELECT * FROM reports {DEDUP} ORDER BY report_time, mmsi"))
         buf = io.BytesIO()
         pq.write_table(merged.select(SCHEMA.names).cast(SCHEMA), buf, compression="zstd")
         through = os.path.basename(raw[-1])
