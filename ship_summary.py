@@ -103,7 +103,7 @@ def main():
 
     bbox = tuple(args.bbox) if args.bbox else BOXES[args.box]
     reports = ais_db.query_reports(vessel_class=args.vessel_class, start=args.start, end=args.end, bbox=bbox,
-                                   archive=args.archive)
+                                   archive=args.archive, log=lambda m: print(m, file=sys.stderr, flush=True))
     vessels = summarize(reports, timedelta(minutes=args.visit_gap))
 
     label = f"{args.box} " if not args.bbox else ""

@@ -29,7 +29,7 @@ jobs:
 
       - run: pip install -r requirements.txt
 
-      # Short-lived credentials for the private AIS archive; the role may only s3:PutObject under ais/.
+      # Short-lived credentials for the private AIS archive; the role may only add and read files under ais/.
       # A login failure must not stop the pages updating: build_site.py then just warns that archiving was skipped.
       - uses: aws-actions/configure-aws-credentials@v6
         continue-on-error: true
@@ -42,6 +42,12 @@ jobs:
           AISHUB_USERNAME: ${{ secrets.AISHUB_USERNAME }}
           MPLBACKEND: Agg
         run: python build_site.py --out _site
+
+      # Merge each finished day's ~100 small archive files into one, so queries stay fast. Needs s3:GetObject and
+      # s3:ListBucket on ais/ besides PutObject; logs only dates and counts. Best effort, like archiving.
+      - name: Compact the AIS archive
+        continue-on-error: true
+        run: python ais_db.py compact --max-days 5
 
       - uses: actions/upload-pages-artifact@v5
         with:

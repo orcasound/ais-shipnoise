@@ -10,6 +10,8 @@ Reads with the AWS credentials in .env, like ais_db.py. The map shows AIShub dat
 """
 import argparse
 import os
+import sys
+import time
 from collections import defaultdict
 from datetime import timedelta
 
@@ -71,6 +73,10 @@ def fit_extent(points, bbox, margin=0.1, min_span=0.15):
     lat_pad = max(max(lats) - min(lats), min_span) * margin
     lon_pad = max(max(lons) - min(lons), min_span) * margin
     return min(lons) - lon_pad, max(lons) + lon_pad, min(lats) - lat_pad, max(lats) + lat_pad
+
+
+def progress(msg, t0):
+    print(f"{time.time() - t0:6.1f} s  {msg}", file=sys.stderr, flush=True)
 
 
 def plot_tracks(tracks, bbox, title, output, tile_zoom=None, show=False):
@@ -144,15 +150,19 @@ def main():
     args = parser.parse_args()
 
     bbox = tuple(args.bbox) if args.bbox else BOXES[args.box]
+    t0 = time.time()
+    progress(f"[1/3] Finding {' / '.join(args.vessel_class)} reports inside the box", t0)
     hits = ais_db.query_reports(mmsi=args.mmsi, vessel_class=args.vessel_class, start=args.start, end=args.end,
-                                bbox=bbox, archive=args.archive)
+                                bbox=bbox, archive=args.archive, log=lambda m: progress(f"      {m}", t0))
     windows = passes(hits, timedelta(hours=1))
     if not windows:
         print("No matching vessels passed through the box.")
         return
 
     # the full tracks, outside the box too, within the selected time range
-    reports = ais_db.query_reports(mmsi=list(windows), start=args.start, end=args.end, archive=args.archive)
+    progress(f"[2/3] Reading the full tracks of {len(windows)} vessels", t0)
+    reports = ais_db.query_reports(mmsi=list(windows), start=args.start, end=args.end, archive=args.archive,
+                                   log=lambda m: progress(f"      {m}", t0))
     by_mmsi = defaultdict(list)
     for r in reports:
         by_mmsi[r["mmsi"]].append(r)
@@ -172,9 +182,11 @@ def main():
     output = args.output or os.path.join(
         "plots", f"tracks_{slug}_{'bbox' if args.bbox else args.box}_{args.start or 'start'}_{args.end or 'now'}.png"
     ).replace(" ", "T").replace(":", "")
+    progress("[3/3] Drawing the map (downloading map tiles)", t0)
     plot_tracks(tracks, bbox, f"{classes} tracks through the {where_label}\n{span}, ±{args.pad:g} h around each pass",
                 output, tile_zoom=args.zoom, show=args.show)
-    print(f"{len(tracks)} vessels, {sum(len(ws) for ws in windows.values())} passes -> {output}")
+    print(f"{len(tracks)} vessels, {sum(len(ws) for ws in windows.values())} passes -> {output} "
+          f"({time.time() - t0:.0f} s)")
 
 
 if __name__ == "__main__":

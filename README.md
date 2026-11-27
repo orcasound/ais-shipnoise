@@ -27,7 +27,10 @@ Boats to track are listed in `whale_watch_boats.txt`.
 
 Every `build_site.py` run saves the reports for moving vessels (SOG > 0.5 kn) to a **private** S3 bucket,
 `orcasound-ais-archive-648183724555-us-west-2-an` (us-west-2), as one small Parquet file per run under
-`ais/reports/report_date=YYYY-MM-DD/`. AIShub data may not be redistributed: keep the bucket private and never
+`ais/reports/report_date=YYYY-MM-DD/`. After each build, `python ais_db.py compact` merges every finished day
+(2 h after midnight UTC) into one file under `ais/daily/report_date=YYYY-MM-DD/`, because reading ~100 small files per
+day from S3 is slow. Nothing is deleted: queries read each day's newest daily file plus any raw files that arrived
+after it, so late reports are never missed. AIShub data may not be redistributed: keep the bucket private and never
 commit, publish or log report contents. Archiving is best effort, so an S3 failure only warns and the pages still build.
 
 Query with the read-only keys in `.env` (reports AIShub repeated in later requests are dropped):
@@ -41,10 +44,11 @@ Classes are the broad AIS ship-type categories shown on the hydrophone page (Car
 From Python: `ais_db.query_reports(mmsi=..., vessel_class=..., start=..., end=..., bbox=(latmin, latmax, lonmin, lonmax))`.
 
 Set `AIS_ARCHIVE` to a local directory to write and query a local archive instead (for testing).
+Queries and `plot_tracks.py` / `ship_summary.py` print progress (files listed, downloaded, rows matched) to stderr.
 
 Access (AWS account 648183724555):
-- GitHub Actions uses the IAM role `ais-shipnoise-writer` via OIDC (no stored keys); it may only `s3:PutObject` under `ais/`,
-  and only from `main` of this repo.
+- GitHub Actions uses the IAM role `ais-shipnoise-writer` via OIDC (no stored keys); it may only `s3:PutObject`, plus
+  `s3:GetObject` and `s3:ListBucket` for compaction, under `ais/`, and only from `main` of this repo.
 - The IAM user `ais-archive-reader` may only list and read under `ais/`; its keys go in your local `.env`.
 
 ## Querying the archive
